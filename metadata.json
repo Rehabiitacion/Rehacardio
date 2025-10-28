@@ -1,0 +1,5 @@
+{
+  "name": "RehaCardio",
+  "description": "A medical application for cardiac rehabilitation that helps calculate heart rate training zones and manage patients. It features a professional, clinical interface for healthcare providers.",
+  "requestFramePermissions": []
+}
