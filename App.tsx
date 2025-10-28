@@ -4,7 +4,7 @@ import { ChartBarIcon, HeartEcgIcon, HeartPulseIcon, UserPlusIcon, UsersIcon, Ar
 
 // --- TYPE DEFINITIONS ---
 type RehabPhase = 'II' | 'III';
-type View = 'dashboard' | 'calculator';
+type View = 'dashboard' | 'calculator' | 'session';
 
 interface Zone {
   name: string;
@@ -259,7 +259,7 @@ const PatientCalculator: React.FC<{
 
       {zones && (
         <div className="space-y-4 pt-4 border-t">
-            <h3 className="font-semibold text-gray-800 text-center">Zonas de Entrenamiento (Fórmula de Carbonell)</h3>
+            <h3 className="font-semibold text-gray-800 text-center">Zonas de Entrenamiento (Fórmula de Karvonen)</h3>
             <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left text-gray-600">
                     <thead className="text-xs text-gray-700 uppercase bg-gray-100">
@@ -312,17 +312,17 @@ const PatientCalculator: React.FC<{
   );
 };
 
-
 const Dashboard: React.FC<{
   patients: Patient[];
   onAddNew: () => void;
   onSelectPatient: (patient: Patient) => void;
-}> = ({ patients, onAddNew, onSelectPatient }) => {
+  onStartSession: (patient: Patient) => void;
+}> = ({ patients, onAddNew, onSelectPatient, onStartSession }) => {
 
     const actionButtons = [
         { label: 'Registrar paciente', icon: <UserPlusIcon />, action: onAddNew },
         { label: 'Ver pacientes', icon: <UsersIcon />, action: () => {} }, // This view is the default
-        { label: 'Iniciar sesión', icon: <HeartPulseIcon />, action: () => alert('Función no implementada') },
+        { label: 'Iniciar sesión', icon: <HeartPulseIcon />, action: () => alert('Seleccione un paciente de la lista para iniciar una sesión.') },
         { label: 'Reportes', icon: <ChartBarIcon />, action: () => alert('Función no implementada') },
     ];
 
@@ -344,15 +344,19 @@ const Dashboard: React.FC<{
                 {patients.length > 0 ? (
                     <ul className="space-y-3">
                         {patients.map(p => (
-                            <li key={p.id} onClick={() => onSelectPatient(p)} className="bg-white p-4 rounded-lg shadow-sm border border-gray-200 hover:border-blue-500 hover:shadow-md cursor-pointer transition-all">
-                                <div className="flex justify-between items-center">
+                            <li key={p.id} className="bg-white p-4 rounded-lg shadow-sm border border-gray-200 hover:border-blue-500 hover:shadow-md transition-all">
+                                <div className="flex justify-between items-start">
                                     <div>
                                         <p className="font-semibold text-gray-800">{p.name}</p>
                                         <p className="text-sm text-gray-500">{p.age} años - FC Reposo: {p.restingHr} lpm</p>
-                                    </div>
-                                    <div className="text-right">
                                         <p className="text-sm text-gray-500">{REHAB_PHASES[p.rehabPhase].name}</p>
-                                        <p className="text-sm font-medium text-blue-600">Ver Zonas</p>
+                                    </div>
+                                    <div className="flex flex-col items-end space-y-2">
+                                        <button onClick={() => onSelectPatient(p)} className="text-sm font-medium text-blue-600 hover:text-blue-800 px-3 py-1">Ver/Editar</button>
+                                        <button onClick={() => onStartSession(p)} className="bg-green-100 text-green-800 px-3 py-1 rounded-full text-xs font-bold hover:bg-green-200 flex items-center gap-1.5 transition-colors">
+                                            <HeartPulseIcon className="w-4 h-4" />
+                                            Iniciar Sesión
+                                        </button>
                                     </div>
                                 </div>
                             </li>
@@ -365,6 +369,104 @@ const Dashboard: React.FC<{
                     </div>
                 )}
             </div>
+        </div>
+    );
+};
+
+const Session: React.FC<{ patient: Patient }> = ({ patient }) => {
+    const [selectedZone, setSelectedZone] = useState<Zone | null>(null);
+    const [currentHr, setCurrentHr] = useState<number>(patient.restingHr);
+
+    const maxHr = 220 - patient.age;
+
+    const { targetLow, targetHigh } = useMemo(() => {
+        if (!selectedZone) return { targetLow: 0, targetHigh: 0 };
+        const parts = selectedZone.targetHrRange.replace(' lpm', '').split(' - ');
+        return {
+            targetLow: parseInt(parts[0], 10),
+            targetHigh: parseInt(parts[1], 10),
+        };
+    }, [selectedZone]);
+    
+    const percentage = targetHigh > 0 ? Math.min(100, Math.round((currentHr / targetHigh) * 100)) : 0;
+    
+    const gaugeColor = useMemo(() => {
+        if (!selectedZone) return '#9ca3af'; // gray-400
+        if (currentHr < targetLow) return '#60a5fa'; // blue-400
+        if (currentHr > targetHigh) return '#f87171'; // red-400
+        return '#34d399'; // green-400
+    }, [currentHr, targetLow, targetHigh, selectedZone]);
+    
+    const Gauge: React.FC<{ value: number; color: string; }> = ({ value, color }) => {
+        const radius = 70;
+        const circumference = 2 * Math.PI * radius;
+        const offset = circumference - (value / 100) * circumference;
+        return (
+            <svg className="w-full h-full" viewBox="0 0 160 160">
+                <circle className="text-gray-200" strokeWidth="16" stroke="currentColor" fill="transparent" r={radius} cx="80" cy="80" />
+                <circle
+                    className="transition-all duration-300 ease-in-out"
+                    strokeWidth="16"
+                    stroke={color}
+                    fill="transparent"
+                    r={radius}
+                    cx="80"
+                    cy="80"
+                    style={{ strokeDasharray: circumference, strokeDashoffset: offset, transform: 'rotate(-90deg)', transformOrigin: 'center' }}
+                />
+            </svg>
+        );
+    };
+
+    return (
+        <div className="p-4 space-y-4 text-center">
+            <h2 className="text-xl font-semibold text-gray-700">Paciente: <span className="font-bold text-blue-600">{patient.name}</span></h2>
+            
+            {!selectedZone ? (
+                <div className="py-8">
+                    <h3 className="text-lg font-medium text-gray-600 mb-4">Seleccione una zona de entrenamiento</h3>
+                    <div className="grid grid-cols-1 gap-3">
+                        {patient.zones.map(zone => (
+                            <button key={zone.name} onClick={() => setSelectedZone(zone)} className="w-full p-3 rounded-lg border-2 border-transparent transition-colors text-left" style={{backgroundColor: `${zone.color}20`, color: zone.color, borderColor: `${zone.color}80`}}>
+                                <p className="font-bold">{zone.name}</p>
+                                <p className="text-sm">{zone.targetHrRange}</p>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            ) : (
+                <div className="flex flex-col items-center space-y-4 animate-fade-in">
+                    <button onClick={() => setSelectedZone(null)} className="text-sm text-blue-600 hover:underline mb-2">Cambiar de Zona</button>
+                    <div className="relative w-48 h-48">
+                        <Gauge value={percentage} color={gaugeColor} />
+                        <div className="absolute inset-0 flex flex-col items-center justify-center">
+                            <span className="text-5xl font-bold" style={{color: gaugeColor}}>{percentage}%</span>
+                            <span className="text-sm text-gray-500">Alcanzado</span>
+                        </div>
+                    </div>
+                    <div>
+                        <p className="text-lg text-gray-600">FC Actual: <span className="font-bold text-2xl" style={{color: gaugeColor}}>{currentHr}</span> lpm</p>
+                        <p className="text-sm text-gray-500">Zona Objetivo: <span className="font-semibold">{selectedZone.targetHrRange}</span></p>
+                    </div>
+                    <div className="w-full pt-4">
+                        <label htmlFor="hr-slider" className="block text-sm font-medium text-gray-600 mb-2">Ajustar FC Actual</label>
+                        <input
+                            id="hr-slider"
+                            type="range"
+                            min={patient.restingHr}
+                            max={maxHr}
+                            value={currentHr}
+                            onChange={(e) => setCurrentHr(parseInt(e.target.value, 10))}
+                            className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+                            style={{ accentColor: gaugeColor }}
+                        />
+                        <div className="flex justify-between text-xs text-gray-500 mt-1">
+                            <span>{patient.restingHr}</span>
+                            <span>{maxHr}</span>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
@@ -384,6 +486,11 @@ export default function App() {
   const handleSelectPatient = (patient: Patient) => {
     setSelectedPatient(patient);
     setView('calculator');
+  };
+
+  const handleStartSession = (patient: Patient) => {
+    setSelectedPatient(patient);
+    setView('session');
   };
 
   const handleSavePatient = (patientData: Omit<Patient, 'id'> & { id?: string }) => {
@@ -407,28 +514,42 @@ export default function App() {
     setSelectedPatient(null);
   }
 
+  const getHeaderTitle = () => {
+      switch(view) {
+          case 'dashboard': return 'RehaCardio';
+          case 'calculator': return 'Calculadora de Zonas';
+          case 'session': return 'Sesión de Entrenamiento';
+          default: return 'RehaCardio';
+      }
+  }
+
   return (
     <div className="bg-gray-200 min-h-screen flex items-center justify-center p-2 sm:p-4">
       <div className="w-full max-w-sm mx-auto bg-gray-50 rounded-[2.5rem] shadow-2xl overflow-hidden border-8 border-black">
         <div className="bg-white h-[840px] w-full overflow-y-auto">
           <Header 
-            title={view === 'dashboard' ? 'RehaCardio' : 'Calculadora'} 
-            showBackButton={view === 'calculator'}
+            title={getHeaderTitle()}
+            showBackButton={view !== 'dashboard'}
             onBack={handleBack}
           />
-          {view === 'dashboard' ? (
+          {view === 'dashboard' && (
             <Dashboard 
               patients={patients}
               onAddNew={handleAddNew}
               onSelectPatient={handleSelectPatient}
+              onStartSession={handleStartSession}
             />
-          ) : (
+          )}
+          {view === 'calculator' && (
             <PatientCalculator 
               patientToEdit={selectedPatient}
               onSave={handleSavePatient}
               onDelete={handleDeletePatient}
               onBack={handleBack}
             />
+          )}
+          {view === 'session' && selectedPatient && (
+            <Session patient={selectedPatient} />
           )}
         </div>
       </div>
